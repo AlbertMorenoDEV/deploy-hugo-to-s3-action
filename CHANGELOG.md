@@ -1,5 +1,22 @@
 ## Changelog
 
+### v0.1.2 (2026-12-18)
+
+#### Bug Fixes
+- **fix(deploy): pass `destination` (`-d`) to `hugo deploy`**: Ensures `hugo deploy` uploads the exact output directory built by `hugo` when a custom `destination` input is configured.
+- **fix(auth): skip OIDC role assumption when `skip-deployment` is `true`**: Prevents `aws-actions/configure-aws-credentials` and `aws-region` validation from failing on build-only runs (such as pull requests).
+- **docs: avoid deploying on `pull_request` in README examples**: Added `skip-deployment: ${{ github.event_name == 'pull_request' }}` to README workflow examples and documented the floating `@v0` tag.
+
+#### Security & Reliability
+- **security(install): verify Hugo release SHA-256 checksums**: Verifies downloaded Hugo archives against the official `hugo_<version>_checksums.txt` before extraction.
+- **fix(install): retry transient `curl` errors and optimize Hugo v0.170+ candidate order**: Adds `--retry` on GitHub Releases downloads, prioritizes `hugo_withdeploy` for Hugo `>= 0.170.0` (avoiding unnecessary 404 probes), and suppresses expected 404 stderr noise.
+- **fix(inputs): validate `skip-deployment` boolean input**: Fails fast with a clear error if `skip-deployment` is neither `'true'` nor `'false'` and keeps checks consistent across all steps.
+
+#### CI
+- **ci: lint `action.yml` shell steps with `shellcheck`** and add an OIDC `skip-deployment: true` regression check in the cross-platform matrix.
+
+---
+
 ### v0.1.1 (2026-12-18)
 
 #### Bug Fixes

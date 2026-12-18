@@ -5,7 +5,7 @@ This GitHub Action makes it easy to build and deploy any Hugo static website to 
 ## Features
 
 - **Portable:** Works on Linux, Windows, and macOS runners with `x64` and `ARM64` architectures (supporting `.tar.gz`, `.zip`, and macOS universal `.pkg` releases).
-- **Secure:** Supports OpenID Connect (OIDC) for authentication without storing long-lived AWS access keys, and hardens all shell steps against script injection.
+- **Secure:** Supports OpenID Connect (OIDC) for authentication without storing long-lived AWS access keys, verifies downloaded Hugo release SHA-256 checksums, and hardens all shell steps against script injection.
 - **Flexible:** Supports both OIDC and static AWS Access Keys, custom `working-directory` for monorepos, Hugo Modules (`go.mod`) and Git submodules, and `hugo-version: latest`.
 - **Fast:** Automatic caching of the resolved Hugo binary (`actions/cache@v6`) speeds up workflow runs.
 - **Observable:** Exports action outputs (`hugo-version-installed`, `build-path`) and publishes a clean deployment table to the GitHub Actions Step Summary.
@@ -118,12 +118,15 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Build and deploy
-        uses: AlbertMorenoDEV/deploy-hugo-to-s3-action@v0.1.1
+        uses: AlbertMorenoDEV/deploy-hugo-to-s3-action@v0
         with:
           hugo-version: latest
           aws-role-to-assume: arn:aws:iam::123456789012:role/github-actions-role
           aws-region: us-east-1
+          skip-deployment: ${{ github.event_name == 'pull_request' }}
 ```
+
+> **Tip:** Pin `@v0` to automatically receive backwards-compatible bug fixes and improvements, or pin an exact release tag like `@v0.1.2`.
 
 ### AWS Access Keys
 
@@ -150,11 +153,12 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Build and deploy
-        uses: AlbertMorenoDEV/deploy-hugo-to-s3-action@v0.1.1
+        uses: AlbertMorenoDEV/deploy-hugo-to-s3-action@v0
         with:
           hugo-version: 0.172.4
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          skip-deployment: ${{ github.event_name == 'pull_request' }}
 ```
 
 ## Custom Config File & Working Directory
@@ -163,7 +167,7 @@ Use `config` to specify a custom config file, or `working-directory` when your H
 
 ```yaml
       - name: Build and deploy
-        uses: AlbertMorenoDEV/deploy-hugo-to-s3-action@v0.1.1
+        uses: AlbertMorenoDEV/deploy-hugo-to-s3-action@v0
         with:
           hugo-version: 0.172.4
           working-directory: site
@@ -180,7 +184,7 @@ Optional `target` input to specify a deployment target defined in your Hugo conf
 
 ```yaml
       - name: Build and deploy
-        uses: AlbertMorenoDEV/deploy-hugo-to-s3-action@v0.1.1
+        uses: AlbertMorenoDEV/deploy-hugo-to-s3-action@v0
         with:
           hugo-version: latest
           target: production

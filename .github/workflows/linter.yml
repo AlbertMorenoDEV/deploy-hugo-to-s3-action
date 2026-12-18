@@ -18,6 +18,32 @@ jobs:
         uses: reviewdog/action-actionlint@v1
         with:
           reporter: github-pr-check
+      - name: Lint action.yml shell steps with shellcheck
+        shell: bash
+        run: |
+          python3 - << 'EOF'
+          import subprocess, sys, yaml
+
+          with open("action.yml", encoding="utf-8") as f:
+              action = yaml.safe_load(f)
+
+          failed = False
+          for idx, step in enumerate(action["runs"]["steps"], 1):
+              script = step.get("run")
+              if not script:
+                  continue
+              name = step.get("id") or step.get("name") or f"step-{idx}"
+              print(f"Checking {name}...")
+              res = subprocess.run(
+                  ["shellcheck", "-s", "bash", "-"],
+                  input=script,
+                  text=True,
+              )
+              if res.returncode != 0:
+                  failed = True
+
+          sys.exit(1 if failed else 0)
+          EOF
 
   test-build:
     name: Test Build (${{ matrix.os }} / Hugo ${{ matrix.hugo-version }})
@@ -56,6 +82,7 @@ jobs:
           hugo-version: ${{ matrix.hugo-version }}
           working-directory: test-site
           destination: dist
+          aws-role-to-assume: arn:aws:iam::123456789012:role/skipped-on-build-only
           skip-deployment: "true"
 
       - name: Verify Build Output

@@ -69,10 +69,16 @@ runs:
         INPUT_AWS_ROLE: ${{ inputs.aws-role-to-assume }}
         INPUT_AWS_REGION: ${{ inputs.aws-region }}
         INPUT_HUGO_VERSION: ${{ inputs.hugo-version }}
+        INPUT_SKIP_DEPLOYMENT: ${{ inputs.skip-deployment }}
       run: |
         set -euo pipefail
 
-        if [[ -n "$INPUT_AWS_ROLE" && -z "$INPUT_AWS_REGION" ]]; then
+        if [[ "$INPUT_SKIP_DEPLOYMENT" != "true" && "$INPUT_SKIP_DEPLOYMENT" != "false" ]]; then
+          echo "::error::skip-deployment must be 'true' or 'false' (got '$INPUT_SKIP_DEPLOYMENT')"
+          exit 1
+        fi
+
+        if [[ "$INPUT_SKIP_DEPLOYMENT" == "false" && -n "$INPUT_AWS_ROLE" && -z "$INPUT_AWS_REGION" ]]; then
           echo "::error::aws-region is required when using OIDC (aws-role-to-assume)"
           exit 1
         fi
@@ -80,7 +86,7 @@ runs:
         RESOLVED_VERSION="${INPUT_HUGO_VERSION#v}"
         if [[ -z "$RESOLVED_VERSION" || "$RESOLVED_VERSION" == "latest" ]]; then
           echo "Resolving latest Hugo version..."
-          LATEST_URL=$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/gohugoio/hugo/releases/latest)
+          LATEST_URL=$(curl -fsSL --retry 3 --retry-delay 2 -o /dev/null -w '%{url_effective}' https://github.com/gohugoio/hugo/releases/latest)
           RESOLVED_VERSION="${LATEST_URL##*/}"
           RESOLVED_VERSION="${RESOLVED_VERSION#v}"
           if [[ -z "$RESOLVED_VERSION" || "$RESOLVED_VERSION" == "latest" ]]; then
@@ -116,11 +122,19 @@ runs:
         set -euo pipefail
         mkdir -p "$RUNNER_TEMP_DIR/hugo-bin"
 
-        # Determine target platform and archive candidates (in order of preference:
-        # 1. hugo_extended_withdeploy (Hugo 0.137.0 - 0.169.0)
-        # 2. hugo_withdeploy (Hugo >= 0.170.0, where extended was removed/merged)
-        # 3. hugo_extended (Hugo < 0.137.0, where deploy was included in extended)
-        # 4. hugo (fallback for Windows ARM64 on older releases where extended is not built)
+        # Determine edition preference order:
+        # - Hugo >= 0.170.0: hugo_withdeploy first (extended was removed/merged)
+        # - Hugo 0.137.0 - 0.169.0: hugo_extended_withdeploy first
+        # - Hugo < 0.137.0: falls back to hugo_extended (deploy was included)
+        EDITION_ORDER=("hugo_extended_withdeploy" "hugo_withdeploy" "hugo_extended")
+        if [[ "$HUGO_VERSION" =~ ^([0-9]+)\.([0-9]+)\. ]]; then
+          HUGO_MAJOR="${BASH_REMATCH[1]}"
+          HUGO_MINOR="${BASH_REMATCH[2]}"
+          if (( 10#$HUGO_MAJOR > 0 || (10#$HUGO_MAJOR == 0 && 10#$HUGO_MINOR >= 170) )); then
+            EDITION_ORDER=("hugo_withdeploy" "hugo_extended_withdeploy" "hugo_extended")
+          fi
+        fi
+
         CANDIDATES=()
         if [[ "$RUNNER_OS_NAME" == "Linux" ]]; then
           if [[ "$RUNNER_ARCH_NAME" == "ARM64" ]]; then
@@ -128,33 +142,45 @@ runs:
           else
             ARCH_SLUGS=("linux-amd64" "Linux-64bit")
           fi
-          for ed in "hugo_extended_withdeploy" "hugo_withdeploy" "hugo_extended"; do
+          for ed in "${EDITION_ORDER[@]}"; do
             for slug in "${ARCH_SLUGS[@]}"; do
               CANDIDATES+=("${ed}_${HUGO_VERSION}_${slug}.tar.gz")
             done
           done
         elif [[ "$RUNNER_OS_NAME" == "macOS" ]]; then
-          for ed in "hugo_extended_withdeploy" "hugo_withdeploy" "hugo_extended"; do
-            CANDIDATES+=(
-              "${ed}_${HUGO_VERSION}_darwin-universal.tar.gz"
-              "${ed}_${HUGO_VERSION}_darwin-universal.pkg"
-              "${ed}_${HUGO_VERSION}_macOS-64bit.tar.gz"
-              "${ed}_${HUGO_VERSION}_macOS-ARM64.tar.gz"
-            )
+          for ed in "${EDITION_ORDER[@]}"; do
+            if [[ "$ed" == "hugo_withdeploy" ]]; then
+              CANDIDATES+=(
+                "${ed}_${HUGO_VERSION}_darwin-universal.pkg"
+                "${ed}_${HUGO_VERSION}_darwin-universal.tar.gz"
+              )
+            else
+              CANDIDATES+=(
+                "${ed}_${HUGO_VERSION}_darwin-universal.tar.gz"
+                "${ed}_${HUGO_VERSION}_darwin-universal.pkg"
+                "${ed}_${HUGO_VERSION}_macOS-64bit.tar.gz"
+                "${ed}_${HUGO_VERSION}_macOS-ARM64.tar.gz"
+              )
+            fi
           done
         elif [[ "$RUNNER_OS_NAME" == "Windows" ]]; then
           if [[ "$RUNNER_ARCH_NAME" == "ARM64" ]]; then
-            CANDIDATES+=(
-              "hugo_extended_withdeploy_${HUGO_VERSION}_windows-arm64.zip"
-              "hugo_withdeploy_${HUGO_VERSION}_windows-arm64.zip"
-              "hugo_extended_withdeploy_${HUGO_VERSION}_windows-amd64.zip"
-              "hugo_withdeploy_${HUGO_VERSION}_windows-amd64.zip"
-              "hugo_extended_${HUGO_VERSION}_windows-arm64.zip"
-              "hugo_${HUGO_VERSION}_windows-arm64.zip"
-              "hugo_extended_${HUGO_VERSION}_windows-amd64.zip"
-            )
+            for ed in "${EDITION_ORDER[@]}"; do
+              if [[ "$ed" == "hugo_extended" ]]; then
+                CANDIDATES+=(
+                  "hugo_extended_${HUGO_VERSION}_windows-arm64.zip"
+                  "hugo_${HUGO_VERSION}_windows-arm64.zip"
+                  "hugo_extended_${HUGO_VERSION}_windows-amd64.zip"
+                )
+              else
+                CANDIDATES+=(
+                  "${ed}_${HUGO_VERSION}_windows-arm64.zip"
+                  "${ed}_${HUGO_VERSION}_windows-amd64.zip"
+                )
+              fi
+            done
           else
-            for ed in "hugo_extended_withdeploy" "hugo_withdeploy" "hugo_extended"; do
+            for ed in "${EDITION_ORDER[@]}"; do
               CANDIDATES+=(
                 "${ed}_${HUGO_VERSION}_windows-amd64.zip"
                 "${ed}_${HUGO_VERSION}_Windows-64bit.zip"
@@ -167,18 +193,20 @@ runs:
         fi
 
         DOWNLOADED_FILE=""
+        DOWNLOADED_CANDIDATE=""
         BASE_URL="https://github.com/gohugoio/hugo/releases/download/v${HUGO_VERSION}"
         WORK_DIR=$(mktemp -d)
         trap 'rm -rf "$WORK_DIR"' EXIT
 
         for candidate in "${CANDIDATES[@]}"; do
           URL="${BASE_URL}/${candidate}"
-          echo "Trying to download ${URL}..."
-          if curl -fsSL -o "${WORK_DIR}/${candidate}" "$URL"; then
+          if curl -fsL --retry 2 --retry-delay 1 -o "${WORK_DIR}/${candidate}" "$URL"; then
+            DOWNLOADED_CANDIDATE="${candidate}"
             DOWNLOADED_FILE="${WORK_DIR}/${candidate}"
-            echo "Successfully downloaded ${candidate}"
+            echo "Downloaded ${candidate}"
             break
           fi
+          rm -f "${WORK_DIR}/${candidate}"
         done
 
         if [[ -z "$DOWNLOADED_FILE" ]]; then
@@ -186,14 +214,41 @@ runs:
           exit 1
         fi
 
+        # Verify SHA-256 checksum against the official release checksums.txt
+        CHECKSUMS_URL="${BASE_URL}/hugo_${HUGO_VERSION}_checksums.txt"
+        if curl -fsL --retry 2 --retry-delay 1 -o "${WORK_DIR}/checksums.txt" "$CHECKSUMS_URL"; then
+          EXPECTED_SHA=$(awk -v f="$DOWNLOADED_CANDIDATE" '$2 == f { print $1; exit }' "${WORK_DIR}/checksums.txt" | tr -d '\r' | tr '[:upper:]' '[:lower:]')
+          if [[ -z "$EXPECTED_SHA" ]]; then
+            echo "::error::Checksum entry for ${DOWNLOADED_CANDIDATE} not found in hugo_${HUGO_VERSION}_checksums.txt"
+            exit 1
+          fi
+          if command -v sha256sum >/dev/null 2>&1; then
+            ACTUAL_SHA=$(sha256sum "$DOWNLOADED_FILE" | awk '{ print $1 }' | tr '[:upper:]' '[:lower:]')
+          elif command -v shasum >/dev/null 2>&1; then
+            ACTUAL_SHA=$(shasum -a 256 "$DOWNLOADED_FILE" | awk '{ print $1 }' | tr '[:upper:]' '[:lower:]')
+          else
+            echo "::error::No SHA-256 checksum tool available (tried sha256sum, shasum)"
+            exit 1
+          fi
+          if [[ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]]; then
+            echo "::error::SHA-256 mismatch for ${DOWNLOADED_CANDIDATE} (expected ${EXPECTED_SHA}, got ${ACTUAL_SHA})"
+            exit 1
+          fi
+          echo "Verified SHA-256 checksum for ${DOWNLOADED_CANDIDATE}"
+        else
+          echo "::warning::Could not download hugo_${HUGO_VERSION}_checksums.txt; skipping checksum verification"
+        fi
+
         if [[ "$DOWNLOADED_FILE" == *.zip ]]; then
           if command -v unzip >/dev/null 2>&1; then
             unzip -q "$DOWNLOADED_FILE" -d "$WORK_DIR"
           elif command -v powershell.exe >/dev/null 2>&1; then
+            # shellcheck disable=SC2016
             ZIP_WIN=$(cygpath -w "$DOWNLOADED_FILE") \
             DIR_WIN=$(cygpath -w "$WORK_DIR") \
             powershell.exe -NoProfile -Command 'Expand-Archive -LiteralPath $env:ZIP_WIN -DestinationPath $env:DIR_WIN -Force'
           elif command -v pwsh >/dev/null 2>&1; then
+            # shellcheck disable=SC2016
             ZIP_WIN=$(cygpath -w "$DOWNLOADED_FILE" 2>/dev/null || printf '%s' "$DOWNLOADED_FILE") \
             DIR_WIN=$(cygpath -w "$WORK_DIR" 2>/dev/null || printf '%s' "$WORK_DIR") \
             pwsh -NoProfile -Command 'Expand-Archive -LiteralPath $env:ZIP_WIN -DestinationPath $env:DIR_WIN -Force'
@@ -229,7 +284,7 @@ runs:
         HUGO_VERSION_OUTPUT=$("$RUNNER_TEMP_DIR/hugo-bin/hugo" version)
         echo "$HUGO_VERSION_OUTPUT"
 
-        if [[ "$SKIP_DEPLOYMENT" != "true" && "$HUGO_VERSION_OUTPUT" != *"+withdeploy"* ]]; then
+        if [[ "$SKIP_DEPLOYMENT" == "false" && "$HUGO_VERSION_OUTPUT" != *"+withdeploy"* ]]; then
           EMPTY_DIR=$(mktemp -d)
           trap 'rm -rf "$EMPTY_DIR"' EXIT
           DEPLOY_CHECK_OUTPUT=$(cd "$EMPTY_DIR" && "$RUNNER_TEMP_DIR/hugo-bin/hugo" deploy --dryRun 2>&1 || true)
@@ -255,7 +310,7 @@ runs:
 
     - name: Configure AWS Credentials (OIDC)
       id: configure-aws-credentials
-      if: ${{ inputs.aws-role-to-assume != '' }}
+      if: ${{ inputs.skip-deployment == 'false' && inputs.aws-role-to-assume != '' }}
       uses: aws-actions/configure-aws-credentials@v6
       with:
         role-to-assume: ${{ inputs.aws-role-to-assume }}
@@ -298,6 +353,7 @@ runs:
         INPUT_AWS_ACCESS_KEY_ID: ${{ inputs.aws-access-key-id }}
         INPUT_AWS_SECRET_ACCESS_KEY: ${{ inputs.aws-secret-access-key }}
         INPUT_AWS_REGION: ${{ inputs.aws-region }}
+        INPUT_DESTINATION: ${{ inputs.destination }}
         INPUT_ENVIRONMENT: ${{ inputs.environment }}
         INPUT_CONFIG: ${{ inputs.config }}
         INPUT_TARGET: ${{ inputs.target }}
@@ -318,7 +374,7 @@ runs:
           export AWS_DEFAULT_REGION="$INPUT_AWS_REGION"
         fi
 
-        HUGO_FLAGS=("--logLevel" "info" "--invalidateCDN" "--maxDeletes" "-1")
+        HUGO_FLAGS=("-d" "$INPUT_DESTINATION" "--logLevel" "info" "--invalidateCDN" "--maxDeletes" "-1")
 
         if [[ -n "$INPUT_ENVIRONMENT" ]]; then
           HUGO_FLAGS+=("--environment" "$INPUT_ENVIRONMENT")
