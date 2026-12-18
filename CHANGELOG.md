@@ -8,6 +8,7 @@
   - Prioritize deploy-enabled binaries before non-deploy fallbacks on Windows ARM64.
   - Update the Hugo binary cache key to `hugo-withdeploy-*` so previously cached non-deploy binaries for v0.170+ are bypassed.
   - Add a fail-fast deploy capability check in the `Verify Hugo Installation` step when `skip-deployment` is `false`.
+- **fix(install): fall back to PowerShell `Expand-Archive` when `unzip` is unavailable on Windows**: Fixes `.zip` extraction on `windows-2025` runners where `unzip` is not preinstalled in Git Bash.
 - **ci: verify `+withdeploy` binary in cross-platform CI matrix**: Ensure CI asserts that installed Hugo binaries include deploy support across Ubuntu, macOS, and Windows.
 
 ---

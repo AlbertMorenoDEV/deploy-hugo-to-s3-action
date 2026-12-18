@@ -187,7 +187,20 @@ runs:
         fi
 
         if [[ "$DOWNLOADED_FILE" == *.zip ]]; then
-          unzip -q "$DOWNLOADED_FILE" -d "$WORK_DIR"
+          if command -v unzip >/dev/null 2>&1; then
+            unzip -q "$DOWNLOADED_FILE" -d "$WORK_DIR"
+          elif command -v powershell.exe >/dev/null 2>&1; then
+            ZIP_WIN=$(cygpath -w "$DOWNLOADED_FILE") \
+            DIR_WIN=$(cygpath -w "$WORK_DIR") \
+            powershell.exe -NoProfile -Command 'Expand-Archive -LiteralPath $env:ZIP_WIN -DestinationPath $env:DIR_WIN -Force'
+          elif command -v pwsh >/dev/null 2>&1; then
+            ZIP_WIN=$(cygpath -w "$DOWNLOADED_FILE" 2>/dev/null || printf '%s' "$DOWNLOADED_FILE") \
+            DIR_WIN=$(cygpath -w "$WORK_DIR" 2>/dev/null || printf '%s' "$WORK_DIR") \
+            pwsh -NoProfile -Command 'Expand-Archive -LiteralPath $env:ZIP_WIN -DestinationPath $env:DIR_WIN -Force'
+          else
+            echo "::error::No zip extraction tool available (tried unzip, powershell.exe, pwsh)"
+            exit 1
+          fi
           mv "$WORK_DIR/hugo.exe" "$RUNNER_TEMP_DIR/hugo-bin/hugo.exe"
         elif [[ "$DOWNLOADED_FILE" == *.tar.gz ]]; then
           tar -xzf "$DOWNLOADED_FILE" -C "$WORK_DIR" hugo
