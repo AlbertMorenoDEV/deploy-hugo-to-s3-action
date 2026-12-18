@@ -14,7 +14,7 @@ This GitHub Action makes it easy to build and deploy any Hugo static website to 
 
 | Input | Description | Required | Default |
 |-------|-------------|----------|---------|
-| `hugo-version` | Hugo version to use (e.g., `0.169.0` or `latest`) | No | `latest` |
+| `hugo-version` | Hugo version to use (e.g., `0.172.4` or `latest`) | No | `latest` |
 | `aws-access-key-id` | AWS Access Key ID | No | |
 | `aws-secret-access-key` | AWS Secret Access Key | No | |
 | `aws-role-to-assume` | AWS Role to Assume (OIDC) | No | |
@@ -32,7 +32,7 @@ This GitHub Action makes it easy to build and deploy any Hugo static website to 
 
 | Output | Description |
 |--------|-------------|
-| `hugo-version-installed` | The resolved Hugo version that was installed and executed (e.g., `0.169.0`) |
+| `hugo-version-installed` | The resolved Hugo version that was installed and executed (e.g., `0.172.4`) |
 | `build-path` | Absolute path to the built Hugo site output directory |
 
 ## Authentication
@@ -118,7 +118,7 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Build and deploy
-        uses: AlbertMorenoDEV/deploy-hugo-to-s3-action@v0.1.0
+        uses: AlbertMorenoDEV/deploy-hugo-to-s3-action@v0.1.1
         with:
           hugo-version: latest
           aws-role-to-assume: arn:aws:iam::123456789012:role/github-actions-role
@@ -150,9 +150,9 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Build and deploy
-        uses: AlbertMorenoDEV/deploy-hugo-to-s3-action@v0.1.0
+        uses: AlbertMorenoDEV/deploy-hugo-to-s3-action@v0.1.1
         with:
-          hugo-version: 0.169.0
+          hugo-version: 0.172.4
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
 ```
@@ -163,9 +163,9 @@ Use `config` to specify a custom config file, or `working-directory` when your H
 
 ```yaml
       - name: Build and deploy
-        uses: AlbertMorenoDEV/deploy-hugo-to-s3-action@v0.1.0
+        uses: AlbertMorenoDEV/deploy-hugo-to-s3-action@v0.1.1
         with:
-          hugo-version: 0.169.0
+          hugo-version: 0.172.4
           working-directory: site
           config: config/production.toml
           aws-role-to-assume: arn:aws:iam::123456789012:role/github-actions-role
@@ -180,7 +180,7 @@ Optional `target` input to specify a deployment target defined in your Hugo conf
 
 ```yaml
       - name: Build and deploy
-        uses: AlbertMorenoDEV/deploy-hugo-to-s3-action@v0.1.0
+        uses: AlbertMorenoDEV/deploy-hugo-to-s3-action@v0.1.1
         with:
           hugo-version: latest
           target: production

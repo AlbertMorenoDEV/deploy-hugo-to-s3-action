@@ -64,5 +64,11 @@ jobs:
           set -euo pipefail
           echo "Installed Hugo version: ${{ steps.hugo-action.outputs.hugo-version-installed }}"
           echo "Build path: ${{ steps.hugo-action.outputs.build-path }}"
+          HUGO_VER=$(hugo version)
+          echo "Hugo binary version: $HUGO_VER"
+          if [[ "$HUGO_VER" != *"+withdeploy"* ]]; then
+            echo "::error::Expected a deploy-enabled Hugo binary (+withdeploy), got: $HUGO_VER"
+            exit 1
+          fi
           test -f "test-site/dist/index.html"
           grep -q "CI Test Hugo Site" "test-site/dist/index.html"

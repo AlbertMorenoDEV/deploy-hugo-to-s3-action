@@ -1,5 +1,17 @@
 ## Changelog
 
+### v0.1.1 (2026-12-18)
+
+#### Bug Fixes
+- **fix(install): support `hugo_withdeploy` release archives for Hugo v0.170.0+** ([#16](https://github.com/AlbertMorenoDEV/deploy-hugo-to-s3-action/issues/16)):
+  - Add `hugo_withdeploy` to the download candidate list across Linux, macOS, and Windows (including ARM64) following upstream Hugo's removal of `hugo_extended_withdeploy` in v0.170.0.
+  - Prioritize deploy-enabled binaries before non-deploy fallbacks on Windows ARM64.
+  - Update the Hugo binary cache key to `hugo-withdeploy-*` so previously cached non-deploy binaries for v0.170+ are bypassed.
+  - Add a fail-fast deploy capability check in the `Verify Hugo Installation` step when `skip-deployment` is `false`.
+- **ci: verify `+withdeploy` binary in cross-platform CI matrix**: Ensure CI asserts that installed Hugo binaries include deploy support across Ubuntu, macOS, and Windows.
+
+---
+
 ### v0.1.0 (2026-11-05)
 
 #### Bug Fixes

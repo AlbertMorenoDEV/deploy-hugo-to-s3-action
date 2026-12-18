@@ -6,7 +6,7 @@ branding:
   color: orange
 inputs:
   hugo-version:
-    description: "Hugo version to use (e.g., '0.169.0' or 'latest')"
+    description: "Hugo version to use (e.g., '0.172.4' or 'latest')"
     required: false
     default: "latest"
   aws-access-key-id:
@@ -102,7 +102,7 @@ runs:
       uses: actions/cache@v6
       with:
         path: ${{ runner.temp }}/hugo-bin
-        key: hugo-${{ runner.os }}-${{ runner.arch }}-${{ steps.validate-inputs.outputs.resolved-version }}
+        key: hugo-withdeploy-${{ runner.os }}-${{ runner.arch }}-${{ steps.validate-inputs.outputs.resolved-version }}
 
     - name: Install Hugo
       id: install-hugo
@@ -117,9 +117,10 @@ runs:
         mkdir -p "$RUNNER_TEMP_DIR/hugo-bin"
 
         # Determine target platform and archive candidates (in order of preference:
-        # 1. hugo_extended_withdeploy (Hugo >= 0.137.0)
-        # 2. hugo_extended (Hugo < 0.137.0 where deploy was included in extended)
-        # 3. hugo (fallback for Windows ARM64 where extended is not built)
+        # 1. hugo_extended_withdeploy (Hugo 0.137.0 - 0.169.0)
+        # 2. hugo_withdeploy (Hugo >= 0.170.0, where extended was removed/merged)
+        # 3. hugo_extended (Hugo < 0.137.0, where deploy was included in extended)
+        # 4. hugo (fallback for Windows ARM64 on older releases where extended is not built)
         CANDIDATES=()
         if [[ "$RUNNER_OS_NAME" == "Linux" ]]; then
           if [[ "$RUNNER_ARCH_NAME" == "ARM64" ]]; then
@@ -127,13 +128,13 @@ runs:
           else
             ARCH_SLUGS=("linux-amd64" "Linux-64bit")
           fi
-          for ed in "hugo_extended_withdeploy" "hugo_extended"; do
+          for ed in "hugo_extended_withdeploy" "hugo_withdeploy" "hugo_extended"; do
             for slug in "${ARCH_SLUGS[@]}"; do
               CANDIDATES+=("${ed}_${HUGO_VERSION}_${slug}.tar.gz")
             done
           done
         elif [[ "$RUNNER_OS_NAME" == "macOS" ]]; then
-          for ed in "hugo_extended_withdeploy" "hugo_extended"; do
+          for ed in "hugo_extended_withdeploy" "hugo_withdeploy" "hugo_extended"; do
             CANDIDATES+=(
               "${ed}_${HUGO_VERSION}_darwin-universal.tar.gz"
               "${ed}_${HUGO_VERSION}_darwin-universal.pkg"
@@ -145,13 +146,15 @@ runs:
           if [[ "$RUNNER_ARCH_NAME" == "ARM64" ]]; then
             CANDIDATES+=(
               "hugo_extended_withdeploy_${HUGO_VERSION}_windows-arm64.zip"
+              "hugo_withdeploy_${HUGO_VERSION}_windows-arm64.zip"
+              "hugo_extended_withdeploy_${HUGO_VERSION}_windows-amd64.zip"
+              "hugo_withdeploy_${HUGO_VERSION}_windows-amd64.zip"
               "hugo_extended_${HUGO_VERSION}_windows-arm64.zip"
               "hugo_${HUGO_VERSION}_windows-arm64.zip"
-              "hugo_extended_withdeploy_${HUGO_VERSION}_windows-amd64.zip"
               "hugo_extended_${HUGO_VERSION}_windows-amd64.zip"
             )
           else
-            for ed in "hugo_extended_withdeploy" "hugo_extended"; do
+            for ed in "hugo_extended_withdeploy" "hugo_withdeploy" "hugo_extended"; do
               CANDIDATES+=(
                 "${ed}_${HUGO_VERSION}_windows-amd64.zip"
                 "${ed}_${HUGO_VERSION}_Windows-64bit.zip"
@@ -206,10 +209,22 @@ runs:
       id: verify-hugo
       env:
         RUNNER_TEMP_DIR: ${{ runner.temp }}
+        SKIP_DEPLOYMENT: ${{ inputs.skip-deployment }}
       run: |
         set -euo pipefail
         echo "$RUNNER_TEMP_DIR/hugo-bin" >> "$GITHUB_PATH"
-        "$RUNNER_TEMP_DIR/hugo-bin/hugo" version
+        HUGO_VERSION_OUTPUT=$("$RUNNER_TEMP_DIR/hugo-bin/hugo" version)
+        echo "$HUGO_VERSION_OUTPUT"
+
+        if [[ "$SKIP_DEPLOYMENT" != "true" && "$HUGO_VERSION_OUTPUT" != *"+withdeploy"* ]]; then
+          EMPTY_DIR=$(mktemp -d)
+          trap 'rm -rf "$EMPTY_DIR"' EXIT
+          DEPLOY_CHECK_OUTPUT=$(cd "$EMPTY_DIR" && "$RUNNER_TEMP_DIR/hugo-bin/hugo" deploy --dryRun 2>&1 || true)
+          if [[ "$DEPLOY_CHECK_OUTPUT" == *"requires the deploy edition"* ]]; then
+            echo "::error::Installed Hugo binary does not include deploy support: $HUGO_VERSION_OUTPUT"
+            exit 1
+          fi
+        fi
       shell: bash
 
     - name: Download Themes and Submodules
